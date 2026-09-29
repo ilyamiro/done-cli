@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 import os
 import sys
 import sqlite3
@@ -51,9 +49,9 @@ def delete_entry(entry_id):
     else:
         print(f"No entry found with ID {entry_id}.")
 
-def show_stats(from_str=None, until_str=None):
+def get_logs(from_str=None, until_str=None):
     now = datetime.now()
-    
+
     if from_str:
         start_dt = parse_date(from_str, end_of_day=False)
     else:
@@ -67,11 +65,15 @@ def show_stats(from_str=None, until_str=None):
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id, timestamp, message FROM logs WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp ASC",
+        "SELECT id, timestamp, message FROM logs WHERE timestamp >= ? AND timestamp <= ? ORDER BY timestamp ASC, id ASC",
         (start_dt.strftime("%Y-%m-%d %H:%M:%S"), end_dt.strftime("%Y-%m-%d %H:%M:%S"))
     )
     rows = cursor.fetchall()
     conn.close()
+    return rows
+
+def show_stats(from_str=None, until_str=None):
+    rows = get_logs(from_str, until_str)
 
     if not rows:
         print("No logs found for the specified period.")
@@ -109,10 +111,58 @@ def show_stats(from_str=None, until_str=None):
         print(f"{r['id']:<{id_width}}  {r['date']:<{date_width}}  {r['time']:<{time_width}}  {r['message']:<{msg_width}}")
         last_date = r["dt_date"]
 
+def show_timeline(from_str=None, until_str=None):
+    rows = get_logs(from_str, until_str)
+
+    if not rows:
+        print("No logs found for the specified period.")
+        return
+
+    by_date = {}
+    for row in rows:
+        row_id, ts_str, msg = row
+        dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
+        day_date = dt.date()
+        if day_date not in by_date:
+            by_date[day_date] = []
+        by_date[day_date].append((row_id, dt, msg))
+
+    id_width = max(len(str(r[0])) for r in rows)
+    first_day = True
+
+    for day_date in sorted(by_date.keys()):
+        if not first_day:
+            print()
+        first_day = False
+
+        title = f"── {day_date.strftime('%A, %d.%m.%Y')} "
+        header = f"{title}{'─' * max(0, 60 - len(title))}"
+        print(header)
+
+        day_entries = by_date[day_date]
+        entries_by_hour = {h: [] for h in range(24)}
+        for entry in day_entries:
+            row_id, dt, msg = entry
+            entries_by_hour[dt.hour].append((row_id, dt, msg))
+
+        print("00:00 ──┐")
+        for r_id, dt, msg in entries_by_hour[0]:
+            t_str = dt.strftime("%H:%M")
+            print(f"        ├── {t_str}  [{r_id:>{id_width}}] {msg}")
+
+        for h in range(1, 24):
+            print(f"{h:02d}:00 ──┤")
+            for r_id, dt, msg in entries_by_hour[h]:
+                t_str = dt.strftime("%H:%M")
+                print(f"        ├── {t_str}  [{r_id:>{id_width}}] {msg}")
+
+        print("24:00 ──┘")
+
 def main():
     parser = argparse.ArgumentParser(prog="done", description="Simple activity logger.")
     parser.add_argument("--delete", dest="delete_id", type=int, metavar="ID")
     parser.add_argument("--stats", action="store_true")
+    parser.add_argument("--timeline", action="store_true")
     parser.add_argument("--from", dest="from_date", type=str)
     parser.add_argument("--until", dest="until_date", type=str)
     parser.add_argument("message", nargs="*", type=str)
@@ -121,6 +171,8 @@ def main():
 
     if args.delete_id is not None:
         delete_entry(args.delete_id)
+    elif args.timeline:
+        show_timeline(args.from_date, args.until_date)
     elif args.stats or args.from_date or args.until_date:
         show_stats(args.from_date, args.until_date)
     elif args.message:
