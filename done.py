@@ -49,6 +49,40 @@ def delete_entry(entry_id):
     else:
         print(f"No entry found with ID {entry_id}.")
 
+def clear_logs(from_str=None, until_str=None):
+    start_dt = parse_date(from_str, end_of_day=False) if from_str else None
+    end_dt = parse_date(until_str, end_of_day=True) if until_str else None
+
+    if start_dt and end_dt:
+        prompt = f"Are you sure you want to delete logs from {from_str} to {until_str}? [y/N]: "
+        query = "DELETE FROM logs WHERE timestamp >= ? AND timestamp <= ?"
+        params = (start_dt.strftime("%Y-%m-%d %H:%M:%S"), end_dt.strftime("%Y-%m-%d %H:%M:%S"))
+    elif start_dt:
+        prompt = f"Are you sure you want to delete logs from {from_str} onwards? [y/N]: "
+        query = "DELETE FROM logs WHERE timestamp >= ?"
+        params = (start_dt.strftime("%Y-%m-%d %H:%M:%S"),)
+    elif end_dt:
+        prompt = f"Are you sure you want to delete logs up to {until_str}? [y/N]: "
+        query = "DELETE FROM logs WHERE timestamp <= ?"
+        params = (end_dt.strftime("%Y-%m-%d %H:%M:%S"),)
+    else:
+        prompt = "Are you sure you want to delete all data? [y/N]: "
+        query = "DELETE FROM logs"
+        params = ()
+
+    confirm = input(prompt).strip().lower()
+    if confirm not in ("y", "yes"):
+        print("Operation cancelled.")
+        return
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute(query, params)
+    deleted = cursor.rowcount
+    conn.commit()
+    conn.close()
+    print(f"Deleted {deleted} entries.")
+
 def get_logs(from_str=None, until_str=None):
     now = datetime.now()
 
@@ -161,6 +195,7 @@ def show_timeline(from_str=None, until_str=None):
 def main():
     parser = argparse.ArgumentParser(prog="done", description="Simple activity logger.")
     parser.add_argument("--delete", dest="delete_id", type=int, metavar="ID")
+    parser.add_argument("--clear", action="store_true")
     parser.add_argument("--stats", action="store_true")
     parser.add_argument("--timeline", action="store_true")
     parser.add_argument("--from", dest="from_date", type=str)
@@ -171,6 +206,8 @@ def main():
 
     if args.delete_id is not None:
         delete_entry(args.delete_id)
+    elif args.clear:
+        clear_logs(args.from_date, args.until_date)
     elif args.timeline:
         show_timeline(args.from_date, args.until_date)
     elif args.stats or args.from_date or args.until_date:
