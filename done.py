@@ -39,6 +39,18 @@ def log_action(message):
     conn.commit()
     conn.close()
 
+def delete_entry(entry_id):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM logs WHERE id = ?", (entry_id,))
+    deleted = cursor.rowcount
+    conn.commit()
+    conn.close()
+    if deleted > 0:
+        print(f"Deleted entry {entry_id}.")
+    else:
+        print(f"No entry found with ID {entry_id}.")
+
 def show_stats(from_str=None, until_str=None):
     now = datetime.now()
     
@@ -99,6 +111,7 @@ def show_stats(from_str=None, until_str=None):
 
 def main():
     parser = argparse.ArgumentParser(prog="done", description="Simple activity logger.")
+    parser.add_argument("--delete", dest="delete_id", type=int, metavar="ID")
     parser.add_argument("--stats", action="store_true")
     parser.add_argument("--from", dest="from_date", type=str)
     parser.add_argument("--until", dest="until_date", type=str)
@@ -106,7 +119,9 @@ def main():
 
     args = parser.parse_args()
 
-    if args.stats or args.from_date or args.until_date:
+    if args.delete_id is not None:
+        delete_entry(args.delete_id)
+    elif args.stats or args.from_date or args.until_date:
         show_stats(args.from_date, args.until_date)
     elif args.message:
         msg = " ".join(args.message)
