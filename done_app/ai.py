@@ -185,7 +185,7 @@ def run_agy_headless(
     *,
     model: str,
     json_schema: dict[str, Any] | None = None,
-    timeout_seconds: int = 180,
+    timeout_seconds: int = 0,
 ) -> str:
     """Run a single headless `agy -p` turn with full MCP/tool access and shut down on completion."""
     agy_bin = find_agy_bin()
@@ -202,7 +202,7 @@ def run_agy_headless(
         "--dangerously-skip-permissions",
         "--disable-slash-commands",
         "--print-timeout",
-        f"{timeout_seconds}s",
+        f"{timeout_seconds}s" if timeout_seconds > 0 else "0s",
     ]
     if json_schema is not None:
         tf = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
@@ -217,7 +217,7 @@ def run_agy_headless(
             cwd=cwd,
             capture_output=True,
             text=True,
-            timeout=timeout_seconds + 30,
+            timeout=(timeout_seconds + 30) if timeout_seconds > 0 else None,
         )
     finally:
         if schema_file and os.path.exists(schema_file):
@@ -231,6 +231,32 @@ def run_agy_headless(
         raise RuntimeError(f"agy exited with code {proc.returncode}: {err}")
 
     return (proc.stdout or "").strip()
+
+
+def run_agy_interactive(
+    prompt: str | None = None,
+    *,
+    model: str = MODEL_RECORD,
+) -> int:
+    """Launch a live interactive `agy` session attached to the current TTY with no timeout.
+
+    The conversation is preserved by `agy` and the user can steer it live while it runs.
+    """
+    agy_bin = find_agy_bin()
+    workdir = get_mcp_workdir()
+    cwd = str(workdir) if workdir.exists() else str(Path.home())
+
+    cmd = [
+        agy_bin,
+        "--model",
+        model,
+        "--dangerously-skip-permissions",
+    ]
+    if prompt:
+        cmd.extend(["-i", prompt])
+
+    proc = subprocess.run(cmd, cwd=cwd)
+    return proc.returncode
 
 
 def _extract_json_object(raw: str) -> dict[str, Any]:
@@ -358,7 +384,7 @@ Pick ONE concrete, specific, realistic task the user should do right now.
         prompt,
         model=MODEL_TASK_NOW,
         json_schema=TASK_NOW_SCHEMA,
-        timeout_seconds=180,
+        timeout_seconds=0,
     )
     data = _extract_json_object(raw)
     # Normalize fields safely
@@ -418,50 +444,29 @@ def refuse_recommendation(rec: dict[str, Any], reason: str) -> dict[str, Any]:
     return save_advisor_decision(rec["title"], "refused", reason=clean_reason)
 
 
-def record_with_ai(user_prompt: str) -> str:
-    """Run a headless Gemini 4 Neon (Low) session to autonomously log, schedule, or record the user's input."""
+def build_record_prompt(user_prompt: str) -> str:
+    """Build a crisp initial prompt for a live interactive `agy -i` record session."""
     now = datetime.now().astimezone()
     tz_label = now.strftime("%Z (UTC%z)")
     done_cmd = get_done_cli_command()
-    pending = list_tasks(include_completed=False)
-    pending_summary = (
-        "\n".join(f"  - #{t['id']} [{t['tier']}] {t['title']}" for t in pending[:15])
-        if pending
-        else "  (none)"
+    data_dir = get_data_dir()
+
+    return (
+        f"{user_prompt}\n\n"
+        f"[done-cli --record context | {now.strftime('%Y-%m-%d (%A) %H:%M')} {tz_label}]\n"
+        f"Decide the best place(s) to log, track, or schedule the request above and execute the tools directly:\n"
+        f"- done-cli shell tools (`{done_cmd}`): "
+        f"`{done_cmd} \"<activity>\"`, "
+        f"`{done_cmd} --add \"<Title> +tag project:name tier:B due:YYYY-MM-DD\"`, "
+        f"`{done_cmd} --done <ID>`, "
+        f"`{done_cmd} --weight <kg> --note \"<note>\"`, "
+        f"`{done_cmd} --metric <name> <value> --unit \"<unit>\" --note \"<note>\"`.\n"
+        f"- Loaded MCP tools (calendar, tasks, workout/life logs, memory) in this workspace.\n"
+        f"- Personal preferences & memory live in `{data_dir}/ai_context.md` and `{data_dir}/memory/*.md` (check calendar/reminder rules if creating events)."
     )
-    personal_ctx = load_personal_ai_context()
-    personal_block = (
-        f"\nUser's personal recording preferences:\n{personal_ctx}\n" if personal_ctx else ""
-    )
 
-    prompt = f"""You are a fast, autonomous headless assistant for `done-cli --record`.
-Current local date & time: {now.strftime('%Y-%m-%d (%A) %H:%M')} {tz_label}.
 
-The user said:
-"{user_prompt}"
-
-Your job is to decide the best place(s) to record this and IMMEDIATELY execute the right tool call(s), then return a short, plain-text summary (1-3 lines) of what you did. Do NOT ask follow-up questions; make reasonable defaults when details are minor.
-
-Tools available to you:
-1. `done-cli` via your shell/terminal tool (executable: `{done_cmd}`):
-   - Activity log (things the user did): `{done_cmd} "<message>"`
-   - Add a task/todo: `{done_cmd} --add "<Title> +tag project:name tier:B due:YYYY-MM-DD"` (add `+daily` for everyday habits; tiers D/C/B/A/S)
-   - Complete an existing task: `{done_cmd} --done <ID>`
-   - Log weight: `{done_cmd} --weight <kg> --note "<note>"`
-   - Log any metric (sleep, water, steps, mood, etc.): `{done_cmd} --metric <name> <value> --unit "<unit>" --note "<note>"`
-2. Any MCP tools loaded in your session (e.g. Google Calendar, Tasks, habit/workout logs, Memory, Life logs).
-{personal_block}
-Current pending tasks in `done-cli`:
-{pending_summary}
-
-Guidelines:
-- For an appointment or scheduled event (e.g., appointment at 17:00), create a calendar event if a calendar MCP tool is available (default duration 1 hour unless stated) AND optionally add a `done-cli --add` task with `due:YYYY-MM-DD`.
-- For something the user already did, log it with `{done_cmd} "<message>"` (and if it's a numeric metric like weight or sleep, use `--weight` or `--metric`).
-- For a new task or reminder without a calendar time slot, add it with `{done_cmd} --add`.
-- Execute the tool(s) now, then reply concisely with what you recorded."""
-
-    return run_agy_headless(
-        prompt,
-        model=MODEL_RECORD,
-        timeout_seconds=120,
-    )
+def record_with_ai(user_prompt: str = "") -> int:
+    """Open a live interactive Gemini 4 Neon (Low) `agy` session so the user can steer it in real time."""
+    initial_prompt = build_record_prompt(user_prompt) if user_prompt.strip() else None
+    return run_agy_interactive(initial_prompt, model=MODEL_RECORD)

@@ -15,7 +15,7 @@ done-cli --stats / --timeline                    # Classic table & 24h timeline 
 ## AI advisor & autonomous recorder
 
 - `done-cli --task-now`: Runs a headless `agy -p` session (`gemini-4-neon-medium`) with access to any configured MCP servers (calendar, email, schedule, habit trackers) plus your `done-cli` logs, tasks, metrics, and optional study plan. It recommends **one** concrete task to do right now. You can accept it (adds it as a quest) or disagree with a reason—your refusal note is saved and fed into future `--task-now` prompts. Use `--task-now --auto` to auto-accept, or `--advisor-notes` to inspect saved notes.
-- `done-cli --record "<prompt>"`: Runs a headless `agy -p` session (`gemini-4-neon-low`) with all `done-cli` commands and loaded MCP tools ready, decides whether to log an activity, add a task, log a metric, or create a calendar event/reminder, executes it, and shuts down.
+- `done-cli --record [prompt]`: Opens a live interactive `agy -i` session (`gemini-4-neon-low`) attached to your terminal with your prompt pre-submitted, all `done-cli` commands and loaded MCP tools ready, no timeout, full conversation preservation, and live steering. Inside the TUI (`R`), it suspends the TUI into the live `agy` session and resumes cleanly when you exit.
 - Optional local configuration (kept outside git in `~/.local/share/done/`):
   - `~/.local/share/done/config.json`: `{"mcp_workdir": "~/path/to/mcp-workspace", "study_dir": "~/path/to/study", "memory_dir": "~/.local/share/done/memory"}`
   - `~/.local/share/done/ai_context.md`: Personal rules, habit cadences, and MCP hints injected into `--task-now` and `--record`.

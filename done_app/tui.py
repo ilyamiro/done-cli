@@ -319,7 +319,7 @@ class RecordModal(ModalScreen[str | None]):
             yield Label("AI RECORD  //  Gemini 4 Neon (Low)", id="rec-title")
             yield Static(
                 "Describe anything to log, schedule, or track (e.g. 'meeting at 5 on Friday', 'slept 7.5h', 'went for a run').\n"
-                "The AI will autonomously pick calendar, done-cli tasks/logs/metrics, or available MCP tools."
+                "Opens a live interactive Gemini 4 Neon (Low) agy session so you can watch and steer it."
             )
             yield Input(placeholder="What should I record?", id="rec-input")
             with Horizontal(id="rec-buttons"):
@@ -1026,22 +1026,14 @@ class DoneTUI(App):
         def _after_prompt(text: str | None) -> None:
             if not text:
                 return
-            self.notify("Recording with Gemini 4 Neon (Low)...", severity="information")
-
-            def _worker() -> None:
-                try:
-                    reply = record_with_ai(text)
-                except Exception as exc:
-                    self.call_from_thread(self.notify, f"AI Record failed: {exc}", severity="error")
-                    return
-
-                def _done() -> None:
-                    self.notify(reply[:220] or "Recorded!", severity="information")
-                    self.refresh_all()
-
-                self.call_from_thread(_done)
-
-            self.run_worker(_worker, thread=True)
+            try:
+                with self.suspend():
+                    record_with_ai(text)
+            except Exception as exc:
+                self.notify(f"AI Record failed: {exc}", severity="error")
+                return
+            self.refresh_all()
+            self.notify("Returned from live agy session.", severity="information")
 
         self.push_screen(RecordModal(), _after_prompt)
 

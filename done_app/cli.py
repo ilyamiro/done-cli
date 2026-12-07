@@ -108,7 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--task-now", action="store_true", help="Ask Gemini 4 Neon (Medium) for ONE task to do right now using logs, tasks, metrics, and MCPs")
     parser.add_argument("--auto", action="store_true", help="With --task-now, automatically accept and add the recommended task without prompting")
     parser.add_argument("--advisor-notes", action="store_true", help="Show saved --task-now refusal & acceptance notes")
-    parser.add_argument("--record", nargs="+", metavar="TEXT", help="Send a natural-language prompt to Gemini 4 Neon (Low) to autonomously log, schedule, or record via done-cli & MCPs")
+    parser.add_argument("--record", nargs="*", metavar="TEXT", help="Open a live interactive Gemini 4 Neon (Low) agy session with your prompt so you can steer it")
     parser.add_argument("--tasks", action="store_true", help="List your pending quests and daily habits")
     parser.add_argument("--daily", action="store_true", help="Filter to daily quests (with --tasks) or mark new task as daily (with --add)")
     parser.add_argument("--add", dest="add_task_str", type=str, metavar="QUEST", help="Add a Taskwarrior-style quest")
@@ -198,16 +198,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"#{n['id']:<3} {n['note']}")
         return 0
 
-    if args.record:
+    if args.record is not None:
         prompt_text = " ".join(args.record).strip()
-        print("Recording with Gemini 4 Neon (Low)...")
         try:
-            reply = record_with_ai(prompt_text)
+            return record_with_ai(prompt_text)
         except Exception as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
-        print(reply)
-        return 0
 
     if args.task_now:
         while True:
