@@ -25,9 +25,9 @@ from textual.widgets import (
 
 from .ai import (
     accept_recommendation,
-    recommend_task_now,
     record_with_ai,
     refuse_recommendation,
+    task_now_with_ai,
 )
 from .logs import format_stats, format_timeline, get_logs, log_action
 from .metrics import (
@@ -996,31 +996,14 @@ class DoneTUI(App):
             self.refresh_all()
 
     def action_task_now(self) -> None:
-        self.notify("Asking Gemini 4 Neon (Medium) for your single best task right now...", severity="information")
-
-        def _worker() -> None:
-            try:
-                rec = recommend_task_now()
-            except Exception as exc:
-                self.call_from_thread(self.notify, f"Task Now failed: {exc}", severity="error")
-                return
-
-            def _show() -> None:
-                def _after(result: str | None) -> None:
-                    if result == "accepted":
-                        self.notify(f"Added Quest: {rec['title']}", severity="information")
-                        self.refresh_all()
-                    elif result == "refused":
-                        self.notify("Saved refusal note for next time.", severity="warning")
-                    elif result == "reroll":
-                        self.notify("Saved refusal note — asking AI for another task...", severity="information")
-                        self.action_task_now()
-
-                self.push_screen(TaskNowModal(rec), _after)
-
-            self.call_from_thread(_show)
-
-        self.run_worker(_worker, thread=True, exclusive=True)
+        try:
+            with self.suspend():
+                task_now_with_ai()
+        except Exception as exc:
+            self.notify(f"Task Now failed: {exc}", severity="error")
+            return
+        self.refresh_all()
+        self.notify("Returned from live agy session.", severity="information")
 
     def action_ai_record(self) -> None:
         def _after_prompt(text: str | None) -> None:

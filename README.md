@@ -14,7 +14,7 @@ done-cli --stats / --timeline                    # Classic table & 24h timeline 
 
 ## AI advisor & autonomous recorder
 
-- `done-cli --task-now`: Runs a headless `agy -p` session (`gemini-4-neon-medium`) with access to any configured MCP servers (calendar, email, schedule, habit trackers) plus your `done-cli` logs, tasks, metrics, and optional study plan. It recommends **one** concrete task to do right now. You can accept it (adds it as a quest) or disagree with a reason—your refusal note is saved and fed into future `--task-now` prompts. Use `--task-now --auto` to auto-accept, or `--advisor-notes` to inspect saved notes.
+- `done-cli --task-now [prompt]`: Opens a live interactive `agy -i` session (`gemini-4-neon-medium`) pre-prompted with your `done-cli` logs, tasks, metrics, optional study plan, refusal notes, and MCP context to recommend **one** concrete task to do right now—with full conversation preservation and live steering. Inside the TUI (`N`), it suspends the TUI into the live `agy` session and resumes cleanly when you exit. Use `--task-now --auto` for headless auto-accept, or `--advisor-notes` to inspect saved notes.
 - `done-cli --record [prompt]`: Opens a live interactive `agy -i` session (`gemini-4-neon-low`) attached to your terminal with your prompt pre-submitted, all `done-cli` commands and loaded MCP tools ready, no timeout, full conversation preservation, and live steering. Inside the TUI (`R`), it suspends the TUI into the live `agy` session and resumes cleanly when you exit.
 - Optional local configuration (kept outside git in `~/.local/share/done/`):
   - `~/.local/share/done/config.json`: `{"mcp_workdir": "~/path/to/mcp-workspace", "study_dir": "~/path/to/study", "memory_dir": "~/.local/share/done/memory"}`
@@ -32,6 +32,20 @@ done-cli --profile                               # View level, XP, Gold, perks, 
 done-cli --upgrade                               # Upgrade level when XP bar is full
 done-cli --perk momentum                         # Spend a Skill Point on a perk
 done-cli --buy xp_elixir                         # Buy buffs in the Armory with Gold
+```
+
+## Habits (quitting & building)
+
+Track "free from X" quit streaks (with slip logging, best-run tracking, and milestones) alongside daily habits you are building:
+
+```bash
+done-cli --quit "Doomscrolling"                  # Start a 'free from X' quit counter
+done-cli --build "Morning stretch"               # Start a new habit to build daily
+done-cli --habits                                # View live streaks, best runs, and next milestones
+done-cli --checkin 1                             # Log today's check-in (+XP, +Gold)
+done-cli --slip 1 --note "late night boredom"    # Log a slip (saves run length, restarts clock)
+done-cli --habit-history 1                       # View full start/slip/check-in history
+done-cli --rm-habit 1                            # Delete a tracked habit
 ```
 
 ## Weight & metric tracking

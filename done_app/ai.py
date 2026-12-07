@@ -1,4 +1,4 @@
-"""Headless Antigravity (agy) integration for --task-now (Neon Medium) and --record (Neon Low)."""
+"""Antigravity (agy) integration for --task-now (Neon Medium) and --record (Neon Low)."""
 
 from __future__ import annotations
 
@@ -209,7 +209,7 @@ def run_agy_headless(
         json.dump(json_schema, tf)
         tf.close()
         schema_file = tf.name
-        cmd.extend(["--json-schema", schema_file])
+        cmd.extend(["--output-format", "json", "--json-schema", schema_file])
 
     try:
         proc = subprocess.run(
@@ -259,9 +259,8 @@ def run_agy_interactive(
     return proc.returncode
 
 
-def _extract_json_object(raw: str) -> dict[str, Any]:
-    """Parse JSON from agy output, tolerating any leading warnings or code fences."""
-    text = raw.strip()
+def _parse_json_dict(text: str) -> dict[str, Any]:
+    text = text.strip()
     try:
         data = json.loads(text)
         if isinstance(data, dict):
@@ -273,8 +272,31 @@ def _extract_json_object(raw: str) -> dict[str, Any]:
     start = text.find("{")
     end = text.rfind("}")
     if start != -1 and end != -1 and end > start:
-        return json.loads(text[start : end + 1])
+        data = json.loads(text[start : end + 1])
+        if isinstance(data, dict):
+            return data
     raise ValueError(f"Could not parse JSON from agy response:\n{text[:500]}")
+
+
+def _extract_json_object(raw: str) -> dict[str, Any]:
+    """Parse JSON from agy output, unwrapping `--output-format json` envelopes and tolerating noise."""
+    data = _parse_json_dict(raw)
+
+    if isinstance(data.get("structured_output"), dict):
+        return data["structured_output"]
+
+    if "conversation_id" in data and ("response" in data or "status" in data):
+        resp = data.get("response")
+        if isinstance(resp, dict):
+            return resp
+        if isinstance(resp, str) and resp.strip():
+            return _parse_json_dict(resp)
+        status = data.get("status", "UNKNOWN")
+        err = data.get("error") or ""
+        detail = f": {err}" if err else ""
+        raise ValueError(f"agy returned status {status} without structured output{detail}")
+
+    return data
 
 
 def _build_local_context() -> str:
@@ -364,12 +386,15 @@ def recommend_task_now() -> dict[str, Any]:
     prompt = f"""You are the user's personal executive-function advisor inside `done-cli`.
 Your job is to decide the SINGLE BEST task for the user to do RIGHT NOW.
 
-Before deciding, use any available MCP tools in your session (calendar, school schedule, emails, workout/habit logs, tasks, memory) to check the user's live context for right now, and weigh it against:
-- The user's current schedule (never recommend something impossible if they are currently in a class or meeting)
+Think holistically across the user's whole life — DO NOT tunnel-vision on studying or work alone. The best task right now might be going to the gym, eating a proper meal, stretching, taking a real break/relaxing, running an errand, working on a personal project, OR doing homework/exam prep, depending on the time of day, recent activity, sleep/energy, and upcoming schedule.
+
+Before deciding, use any available MCP tools in your session (calendar, school schedule for today AND tomorrow, emails, workout/habit logs, tasks, memory) to check the user's live context for right now, and weigh it against:
+- The user's current schedule AND tomorrow's classes/homework (never recommend something impossible if they are currently in a class or meeting)
+- Physical and mental state: time of day, meals, movement/gym, stretching, and genuine rest/recovery
 - The user's own pending tasks in `done-cli`
-- Any study plan, goals, and weak topics listed below
+- Any study plan, goals, and weak topics listed below (balanced against the rest of life, not treated as the only category)
 - Their recent completed activities and tracked metrics so you don't repeat what they just did
-- Any previous refusal notes below (if the user refused something recently, respect their reason and do NOT suggest it again unless circumstances clearly changed).
+- Any previous refusal notes and learned preferences below (respect them and adapt to what suits the user and WHEN).
 {personal_block}
 Here is the local snapshot already gathered from `done-cli`:
 
@@ -442,6 +467,55 @@ def refuse_recommendation(rec: dict[str, Any], reason: str) -> dict[str, Any]:
     """Record a refusal note so future --task-now calls take it into consideration."""
     clean_reason = reason.strip() or "user declined"
     return save_advisor_decision(rec["title"], "refused", reason=clean_reason)
+
+
+def build_task_now_prompt(user_prompt: str = "") -> str:
+    """Build a pre-prompt for a live interactive `agy -i` --task-now session."""
+    local_ctx = _build_local_context()
+    personal_ctx = load_personal_ai_context()
+    done_cmd = get_done_cli_command()
+    personal_block = (
+        f"\nUSER'S PERSONAL RULES & MCP PREFERENCES (~/.local/share/done/ai_context.md):\n{personal_ctx}\n"
+        if personal_ctx
+        else ""
+    )
+    user_block = f"USER NOTE FOR RIGHT NOW:\n{user_prompt.strip()}\n\n" if user_prompt.strip() else ""
+
+    return (
+        f"{user_block}"
+        f"You are the user's personal executive-function advisor inside `done-cli`.\n"
+        f"Your job is to decide the SINGLE BEST task for the user to do RIGHT NOW.\n\n"
+        f"Think holistically across the user's whole life — DO NOT focus on studying or work alone. "
+        f"The right recommendation might be eating, stretching, relaxing/decompressing, going to the gym, "
+        f"an errand, coding/personal projects, OR homework/exam prep, depending on time of day, energy, and context.\n\n"
+        f"Before deciding, use any available MCP tools in your session (calendar, school schedule for today AND tomorrow, "
+        f"emails, workout/habit logs, tasks, memory) to check the user's live context for right now, and weigh it against:\n"
+        f"- The user's current schedule AND tomorrow's actual classes/homework (never recommend something impossible if they are in class or a meeting)\n"
+        f"- Physical and mental needs right now (time of day, meals, gym/movement, stretching, genuine rest)\n"
+        f"- The user's own pending tasks in `done-cli`\n"
+        f"- Any study plan, goals, and weak topics listed below (balanced against the rest of life)\n"
+        f"- Their recent completed activities and tracked metrics so you don't repeat what they just did\n"
+        f"- Any previous refusal notes and learned preferences below.\n"
+        f"{personal_block}\n"
+        f"Here is the local snapshot already gathered from `done-cli`:\n\n"
+        f"{local_ctx}\n\n"
+        f"Recommend ONE concrete, specific, realistic task to do right now. Follow the user's preferred output format "
+        f"in `ai_context.md` strictly (keep it brief: Task, Estimated time, Difficulty D/C/B/A/S, `#ID` if existing, and ask to accept or swap; "
+        f"do not pad with negative check summaries).\n"
+        f"REFUSAL & LEARNING RULE: Whenever the user declines a recommendation and gives a reason, reflect carefully on what it reveals "
+        f"about what suits them and WHEN (energy, timing, habits, false signals in tools), and update `~/.local/share/done/ai_context.md` "
+        f"with clear, structured notes before proposing the next task.\n"
+        f"When they accept or ask to update tasks/logs, you can run `done-cli` directly:\n"
+        f"- `{done_cmd} --add \"<Title> +tag project:name tier:B pri:M\" --note \"<details>\"`\n"
+        f"- `{done_cmd} --done <ID>`\n"
+        f"- `{done_cmd} \"<activity>\"`"
+    )
+
+
+def task_now_with_ai(user_prompt: str = "") -> int:
+    """Open a live interactive Gemini 4 Neon (Medium) `agy` session pre-prompted for --task-now."""
+    initial_prompt = build_task_now_prompt(user_prompt)
+    return run_agy_interactive(initial_prompt, model=MODEL_TASK_NOW)
 
 
 def build_record_prompt(user_prompt: str) -> str:

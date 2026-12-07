@@ -10,7 +10,17 @@ from .ai import (
     get_advisor_notes,
     recommend_task_now,
     record_with_ai,
-    refuse_recommendation,
+    task_now_with_ai,
+)
+from .habits import (
+    add_habit,
+    checkin_habit,
+    delete_habit,
+    format_habit_history,
+    format_habits_table,
+    get_habit_history,
+    list_habits,
+    log_slip,
 )
 from .importer import import_okok_xls
 from .logs import clear_logs, delete_entry, format_stats, format_timeline, get_logs, log_action
@@ -105,7 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--import-okok", metavar="XLS_PATH", help="Import weight & body composition history from an OKOK .xls file")
 
     # Tasks & AI Advisor
-    parser.add_argument("--task-now", action="store_true", help="Ask Gemini 4 Neon (Medium) for ONE task to do right now using logs, tasks, metrics, and MCPs")
+    parser.add_argument("--task-now", nargs="*", metavar="TEXT", help="Open a live interactive Gemini 4 Neon (Medium) agy session pre-prompted to pick ONE task to do right now (add --auto for headless auto-accept)")
     parser.add_argument("--auto", action="store_true", help="With --task-now, automatically accept and add the recommended task without prompting")
     parser.add_argument("--advisor-notes", action="store_true", help="Show saved --task-now refusal & acceptance notes")
     parser.add_argument("--record", nargs="*", metavar="TEXT", help="Open a live interactive Gemini 4 Neon (Low) agy session with your prompt so you can steer it")
@@ -123,6 +133,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tag", type=str, default=None, help="Tag filter (with --tasks) or comma-separated tags (with --edit-task)")
     parser.add_argument("--due", type=str, default=None, help="Due date with --edit-task")
     parser.add_argument("--sync-study", action="store_true", help="Sync everyday study quests from configured study_dir")
+
+    # Habits (quit / "free from X" & build new habits)
+    parser.add_argument("--habits", action="store_true", help="List all tracked quit ('free from X') and build habits")
+    parser.add_argument("--quit", dest="quit_habit", type=str, metavar="NAME", help="Start tracking a 'free from X' quit habit")
+    parser.add_argument("--build", dest="build_habit", type=str, metavar="NAME", help="Start tracking a new habit to build")
+    parser.add_argument("--slip", dest="slip_habit", type=str, metavar="ID_OR_NAME", help="Log a slip on a quit habit (records streak & resets clock; pair with --note)")
+    parser.add_argument("--checkin", dest="checkin_habit", type=str, metavar="ID_OR_NAME", help="Log today's check-in for a build or quit habit (+XP, +Gold)")
+    parser.add_argument("--habit-history", dest="habit_history", type=str, metavar="ID_OR_NAME", help="Show event history (starts, slips, check-ins) for a habit")
+    parser.add_argument("--rm-habit", dest="rm_habit", type=str, metavar="ID_OR_NAME", help="Delete a tracked habit")
 
     # Progression & Armory
     parser.add_argument("--profile", "--level", dest="show_profile", action="store_true", help="Show RPG level, XP, Gold, perks, and shop")
@@ -206,57 +225,44 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
 
-    if args.task_now:
-        while True:
-            print("Analyzing your logs, tasks, metrics, schedule, and MCP context with Gemini 4 Neon (Medium)...")
+    if args.task_now is not None:
+        prompt_text = " ".join(args.task_now).strip()
+        if not args.auto:
             try:
-                rec = recommend_task_now()
+                return task_now_with_ai(prompt_text)
             except Exception as exc:
                 print(f"Error: {exc}", file=sys.stderr)
                 return 1
 
-            tier_info = TIERS[rec["tier"]]
-            tags_s = " ".join(f"+{t}" for t in rec["tags"])
-            print()
-            print("=" * 72)
-            print(f"TASK NOW  [{rec['tier']} - {tier_info['name']}]  (~{rec['estimated_minutes']} min)  +{tier_info['xp']} XP / +{tier_info['gold']}G")
-            print(f"  {rec['title']}")
-            if rec["project"] or tags_s:
-                print(f"  Project: {rec['project'] or '-'}   Tags: {tags_s or '-'}")
-            if rec["existing_task_id"]:
-                print(f"  (Matches your existing Task #{rec['existing_task_id']})")
-            print()
-            print(f"Why now: {rec['reason']}")
-            if rec["note"]:
-                print(f"Details: {rec['note']}")
-            print("=" * 72)
+        print("Analyzing your logs, tasks, metrics, schedule, and MCP context with Gemini 4 Neon (Medium)...")
+        try:
+            rec = recommend_task_now()
+        except Exception as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
-            if args.auto:
-                acc = accept_recommendation(rec)
-                if acc["created"]:
-                    print(f"Added Quest #{acc['task_id']} [{rec['tier']}]: {acc['title']}")
-                else:
-                    print(f"Selected existing Quest #{acc['task_id']}: {acc['title']}")
-                return 0
+        tier_info = TIERS[rec["tier"]]
+        tags_s = " ".join(f"+{t}" for t in rec["tags"])
+        print()
+        print("=" * 72)
+        print(f"TASK NOW  [{rec['tier']} - {tier_info['name']}]  (~{rec['estimated_minutes']} min)  +{tier_info['xp']} XP / +{tier_info['gold']}G")
+        print(f"  {rec['title']}")
+        if rec["project"] or tags_s:
+            print(f"  Project: {rec['project'] or '-'}   Tags: {tags_s or '-'}")
+        if rec["existing_task_id"]:
+            print(f"  (Matches your existing Task #{rec['existing_task_id']})")
+        print()
+        print(f"Why now: {rec['reason']}")
+        if rec["note"]:
+            print(f"Details: {rec['note']}")
+        print("=" * 72)
 
-            choice = input("[A]ccept as task  |  [D]isagree (give reason)  |  [Q]uit [A/d/q]: ").strip().lower()
-            if choice in ("", "a", "y", "yes", "accept"):
-                acc = accept_recommendation(rec)
-                if acc["created"]:
-                    print(f"Added Quest #{acc['task_id']} [{rec['tier']}]: {acc['title']}")
-                else:
-                    print(f"Selected existing Quest #{acc['task_id']}: {acc['title']}")
-                return 0
-            if choice in ("d", "n", "no", "disagree"):
-                reason = input("Why do you disagree? ").strip()
-                saved = refuse_recommendation(rec, reason)
-                print(f"Saved note: {saved['note']}")
-                again = input("Ask AI for a different task now? [Y/n]: ").strip().lower()
-                if again in ("", "y", "yes"):
-                    continue
-                return 0
-            print("Cancelled.")
-            return 0
+        acc = accept_recommendation(rec)
+        if acc["created"]:
+            print(f"Added Quest #{acc['task_id']} [{rec['tier']}]: {acc['title']}")
+        else:
+            print(f"Selected existing Quest #{acc['task_id']}: {acc['title']}")
+        return 0
 
     # Study sync
     if args.sync_study:
@@ -322,6 +328,63 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.tasks:
         _print_tasks(daily_only=args.daily, tag=args.tag, project=args.project)
+        return 0
+
+    # Habits
+    if args.quit_habit:
+        h = add_habit(args.quit_habit, kind="quit", note=args.note)
+        print(f"Started Habit #{h['id']} — Free from {h['name']} (clock running, next goal: {h['next_milestone_days']}d).")
+        return 0
+
+    if args.build_habit:
+        h = add_habit(args.build_habit, kind="build", note=args.note)
+        print(f"Started Habit #{h['id']} — Building: {h['name']} (log daily with: done-cli --checkin {h['id']}).")
+        return 0
+
+    if args.slip_habit:
+        res = log_slip(args.slip_habit, note=args.note)
+        if not res["ok"]:
+            print(res["message"], file=sys.stderr)
+            return 1
+        h = res["habit"]
+        print(
+            f"Logged slip on Habit #{h['id']} (Free from {h['name']}). "
+            f"Previous run: {res['previous_run_str']} | Best: {res['best_str']} | Slips: {res['slips_count']}. "
+            f"Clock restarted."
+        )
+        return 0
+
+    if args.checkin_habit:
+        res = checkin_habit(args.checkin_habit, note=args.note)
+        if not res["ok"]:
+            print(res["message"], file=sys.stderr)
+            return 1
+        h = res["habit"]
+        xp = res["xp"]
+        label = f"Free from {h['name']} ({h['elapsed_str']})" if h["kind"] == "quit" else f"{h['name']} (streak {h['elapsed_str']})"
+        print(f"Checked in Habit #{h['id']} — {label}: +{xp['earned']} XP, +{xp['gold_earned']}G")
+        if xp["can_upgrade"]:
+            print(f"LEVEL UPGRADE READY! Run `done-cli --upgrade` to reach Level {xp['level'] + 1}!")
+        return 0
+
+    if args.habit_history:
+        res = get_habit_history(args.habit_history)
+        if not res["ok"]:
+            print(res["message"], file=sys.stderr)
+            return 1
+        print(format_habit_history(res))
+        return 0
+
+    if args.rm_habit:
+        res = delete_habit(args.rm_habit)
+        if not res["ok"]:
+            print(res["message"], file=sys.stderr)
+            return 1
+        print(f"Deleted Habit #{res['id']} ({res['name']}).")
+        return 0
+
+    if args.habits:
+        print(format_habits_table(list_habits()))
         return 0
 
     # Progression

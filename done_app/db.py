@@ -155,6 +155,35 @@ def init_schema(conn: sqlite3.Connection) -> None:
             note TEXT NOT NULL DEFAULT '',
             task_id INTEGER
         );
+
+        CREATE TABLE IF NOT EXISTS habits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'quit',
+            started_at TEXT NOT NULL,
+            streak_started_at TEXT NOT NULL,
+            best_streak_seconds INTEGER NOT NULL DEFAULT 0,
+            streak_days INTEGER NOT NULL DEFAULT 0,
+            best_streak_days INTEGER NOT NULL DEFAULT 0,
+            last_checkin_date TEXT,
+            slips_count INTEGER NOT NULL DEFAULT 0,
+            checkins_count INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL DEFAULT '',
+            archived INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS habit_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            habit_id INTEGER NOT NULL,
+            event_type TEXT NOT NULL,
+            timestamp TEXT NOT NULL,
+            duration_seconds INTEGER NOT NULL DEFAULT 0,
+            note TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (habit_id) REFERENCES habits(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_habit_events_habit_ts
+            ON habit_events(habit_id, timestamp);
         """
     )
     # Safe migrations if older dev schema existed
