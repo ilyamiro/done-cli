@@ -104,14 +104,33 @@ def get_mcp_workdir() -> Path:
 
 
 def load_personal_ai_context() -> str:
-    """Load optional personal instructions from ~/.local/share/done/ai_context.md (never committed)."""
-    ctx_path = get_data_dir() / "ai_context.md"
-    if not ctx_path.exists():
-        return ""
-    try:
-        return ctx_path.read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
+    """Load optional personal instructions and memory notes from ~/.local/share/done/ (never committed)."""
+    parts: list[str] = []
+    data_dir = get_data_dir()
+
+    ctx_path = data_dir / "ai_context.md"
+    if ctx_path.exists():
+        try:
+            text = ctx_path.read_text(encoding="utf-8").strip()
+            if text:
+                parts.append(text)
+        except OSError:
+            pass
+
+    cfg_mem = load_config().get("memory_dir")
+    mem_dir = Path(str(cfg_mem)).expanduser() if cfg_mem else (data_dir / "memory")
+    if mem_dir.exists() and mem_dir.is_dir():
+        for md_file in sorted(mem_dir.glob("*.md")):
+            if md_file.name.lower() == "readme.md":
+                continue
+            try:
+                content = md_file.read_text(encoding="utf-8").strip()
+                if content:
+                    parts.append(f"--- Memory: {md_file.stem} ---\n{content}")
+            except OSError:
+                pass
+
+    return "\n\n".join(parts)
 
 
 def get_done_cli_command() -> str:
