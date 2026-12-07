@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "done-cli"
+version = "0.2.0"
+description = "Gamified activity logger, Taskwarrior-style quest manager, metric tracker, and Textual TUI"
+requires-python = ">=3.10"
+dependencies = [
+    "textual",
+    "rich",
+    "xlrd",
+]
+
+[project.scripts]
+done-cli = "done_app.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["done_app*"]

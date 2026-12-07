@@ -1,10 +1,58 @@
-## Done-cli
-### A very simple cli utility to log whatever you do throughout the day. Intended for personal usage.
+# done-cli
 
-Usage: 
+Gamified activity logger, Taskwarrior-style quest manager, metric tracker (with OKOK `.xls` import), headless Antigravity AI advisor (`--task-now` & `--record`), and Textual TUI.
+
+## Quick start
+
+```bash
+done-cli                                         # Launch the interactive TUI
+done-cli --task-now                              # Ask Gemini 4 Neon (Medium) for ONE task to do right now
+done-cli --record "appointment at 5 on Friday"   # Let Gemini 4 Neon (Low) autonomously log/schedule/record it
+done-cli "finished lab report"                   # Quick activity log (+XP)
+done-cli --stats / --timeline                    # Classic table & 24h timeline views
 ```
-done-cli message_to_log # logs the message
+
+## AI advisor & autonomous recorder
+
+- `done-cli --task-now`: Runs a headless `agy -p` session (`gemini-4-neon-medium`) with access to any configured MCP servers (calendar, email, schedule, habit trackers) plus your `done-cli` logs, tasks, metrics, and optional study plan. It recommends **one** concrete task to do right now. You can accept it (adds it as a quest) or disagree with a reason—your refusal note is saved and fed into future `--task-now` prompts. Use `--task-now --auto` to auto-accept, or `--advisor-notes` to inspect saved notes.
+- `done-cli --record "<prompt>"`: Runs a headless `agy -p` session (`gemini-4-neon-low`) with all `done-cli` commands and loaded MCP tools ready, decides whether to log an activity, add a task, log a metric, or create a calendar event/reminder, executes it, and shuts down.
+- Optional local configuration (kept outside git in `~/.local/share/done/`):
+  - `~/.local/share/done/config.json`: `{"mcp_workdir": "~/path/to/mcp-workspace", "study_dir": "~/path/to/study"}`
+  - `~/.local/share/done/ai_context.md`: Personal rules, habit cadences, and MCP hints injected into `--task-now` and `--record`.
+
+## Quests, daily habits & progression
+
+```bash
+done-cli --add "Read 30 pages +study +daily tier:A due:tomorrow"
+done-cli --tasks                                 # List your pending quests and daily habits
+done-cli --done 1                                # Complete quest #1 (+XP, +Gold, streak)
+done-cli --edit-task 1 --tier S --xp 150         # Customize gamified task settings
+done-cli --profile                               # View level, XP, Gold, perks, and shop
+done-cli --upgrade                               # Upgrade level when XP bar is full
+done-cli --perk momentum                         # Spend a Skill Point on a perk
+done-cli --buy xp_elixir                         # Buy buffs in the Armory with Gold
 ```
 
+## Weight & metric tracking
 
+```bash
+done-cli --weight 75.0                           # Log weight in kg (+delta, +XP, +Gold)
+done-cli --weight-history                        # Weight history & terminal trend chart
+done-cli --metric sleep 7.5 --unit h             # Log any custom metric
+done-cli --history sleep                         # History & chart for any metric
+done-cli --import-okok ~/Downloads/okok-*.xls    # Import OKOK scale .xls history
+```
 
+## TUI keybindings
+
+- `1`–`5`: Switch between Quests, Progression, Armory, Metrics, and Activity Log
+- `Enter`: Complete quest / upgrade perk / buy shop item
+- `N`: Run AI Task Now (`gemini-4-neon-medium`)
+- `R`: Open AI Record modal (`gemini-4-neon-low`)
+- `a`: Focus quick-add quest input
+- `e`: Open gamified Quest Settings modal (Tier, Priority, XP, Gold, Daily toggle, Tags, Note)
+- `]` / `[`: Bump selected quest Tier up/down (`D` ↔ `S`)
+- `d`: Delete selected quest
+- `u`: Upgrade character level
+- `T`: Cycle unlocked TUI themes
+- `q`: Quit

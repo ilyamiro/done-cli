@@ -1,19 +1,21 @@
 { pkgs ? import <nixpkgs> {} }:
 
-pkgs.stdenv.mkDerivation {
+pkgs.python3Packages.buildPythonApplication {
   pname = "done";
-  version = "0.1.0";
+  version = "0.2.0";
+  pyproject = true;
 
   src = ./.;
 
-  nativeBuildInputs = [
-    pkgs.python3
+  build-system = with pkgs.python3Packages; [
+    setuptools
   ];
 
-  installPhase = ''
-    mkdir -p $out/bin
-    cp done.py $out/bin/done-cli
-    chmod +x $out/bin/done-cli
-    patchShebangs $out/bin/done-cli
-  '';
+  dependencies = with pkgs.python3Packages; [
+    textual
+    rich
+    xlrd
+  ];
+
+  doCheck = false;
 }
